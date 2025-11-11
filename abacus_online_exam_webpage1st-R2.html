@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ready-to-run Online Exam — Abacus (Round 2, Class 2)</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;}
+    body{margin:0;background:#f5f7fb;color:#111;padding:20px}
+    .container{max-width:900px;margin:0 auto;background:#fff;padding:20px;border-radius:12px;box-shadow:0 6px 24px rgba(20,30,60,0.08)}
+    h1{margin:0 0 8px;font-size:20px}
+    label{display:block;font-weight:600;margin-top:12px}
+    input[type=text], input[type=tel], textarea, select{width:100%;padding:10px;border-radius:8px;border:1px solid #d9e1ef;margin-top:6px;box-sizing:border-box}
+    textarea{min-height:120px;font-family:monospace}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    button{background:#0b66ff;color:#fff;padding:10px 14px;border-radius:8px;border:0;cursor:pointer}
+    button.secondary{background:#eef3ff;color:#0b66ff}
+    .exam-area{margin-top:18px}
+    .question{padding:10px;border-radius:8px;border:1px solid #eef3ff;margin-bottom:10px;display:flex;gap:10px;align-items:center}
+    .qtext{flex:1}
+    .answer-input{width:100px}
+    .topbar{display:flex;gap:12px;align-items:center;justify-content:space-between}
+    .timer{font-weight:700;font-size:18px}
+    .controls{display:flex;gap:8px}
+    .small{font-size:13px;color:#556}
+    .download{margin-top:12px}
+    .note{background:#fff6e6;padding:10px;border-radius:8px;border:1px solid #ffe2b2;margin-top:12px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Ready-to-run Online Exam — Abacus (interactive page)</h1>
+    <div class="small">This is a self-contained webpage you can host (or open locally). It includes: student info, timer (20 min default), questions loader, auto-score, and CSV export of results.</div>
+
+    <label>Test name</label>
+    <input id="testName" type="text" value="Abacus Round 2 – Class 2" />
+
+    <div class="grid">
+      <div>
+        <label>Time limit (minutes)</label>
+        <input id="timeLimit" type="text" value="20" />
+      </div>
+      <div>
+        <label>Total questions (will be set automatically when you load questions)</label>
+        <input id="totalQ" type="text" value="0" readonly />
+      </div>
+    </div>
+
+    <label>Load questions (one question per line). Optionally append the correct answer after a pipe `|` (example: `8 + 8 = ? | 16`)
+    </label>
+    <textarea id="questionsInput" placeholder="Paste questions here.\nExample:\n8 + 8 = ? | 16\n47 + 4 = ? | 51"></textarea>
+
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button id="loadBtn">Load Questions</button>
+      <button class="secondary" id="sampleBtn">Load sample from PDF (Set A excerpt)</button>
+      <button class="secondary" id="clearBtn">Clear</button>
+    </div>
+
+    <div class="note">
+      <strong>Tip:</strong> You can paste all 100 sums (one per line). If you include answers after `|`, the page will auto-grade. Otherwise teacher can grade later.
+    </div>
+
+    <div class="exam-area" id="examArea" style="display:none">
+      <div class="topbar">
+        <div>
+          <div><strong id="displayTestName">Test</strong></div>
+          <div class="small">Student: <span id="studentNameDisplay">-</span> • Contact: <span id="studentContactDisplay">-</span></div>
+        </div>
+        <div class="controls">
+          <div class="timer" id="timer">20:00</div>
+          <button id="submitBtn">Submit</button>
+          <button class="secondary" id="pauseBtn">Pause</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <label>Student Name</label>
+        <input id="studentName" type="text" placeholder="Enter student name" />
+        <label>Contact Number</label>
+        <input id="studentContact" type="tel" placeholder="Enter contact" />
+      </div>
+
+      <div id="questionsList" style="margin-top:12px;max-height:420px;overflow:auto;border-top:1px dashed #eee;padding-top:12px"></div>
+
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+        <button id="startExamBtn">Start Exam</button>
+        <button class="secondary" id="resetExamBtn">Reset</button>
+        <button id="downloadCsv">Download Results (CSV)</button>
+      </div>
+
+      <div id="resultArea" style="margin-top:12px;display:none">
+        <h3>Result</h3>
+        <div id="scoreText"></div>
+      </div>
+    </div>
+
+    <div style="margin-top:18px" class="small">Built using your uploaded question paper as reference. (source: uploaded PDF)</div>
+  </div>
+
+  <script>
+    // Basic behaviour
+    const loadBtn = document.getElementById('loadBtn');
+    const sampleBtn = document.getElementById('sampleBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const questionsInput = document.getElementById('questionsInput');
+    const totalQ = document.getElementById('totalQ');
+    const examArea = document.getElementById('examArea');
+    const questionsList = document.getElementById('questionsList');
+    const testNameEl = document.getElementById('testName');
+    const displayTestName = document.getElementById('displayTestName');
+    const timeLimitEl = document.getElementById('timeLimit');
+    const timerEl = document.getElementById('timer');
+    const startExamBtn = document.getElementById('startExamBtn');
+    const submitBtn = document.getElementById('submitBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const studentName = document.getElementById('studentName');
+    const studentContact = document.getElementById('studentContact');
+    const studentNameDisplay = document.getElementById('studentNameDisplay');
+    const studentContactDisplay = document.getElementById('studentContactDisplay');
+    const resultArea = document.getElementById('resultArea');
+    const scoreText = document.getElementById('scoreText');
+    const resetExamBtn = document.getElementById('resetExamBtn');
+    const downloadCsv = document.getElementById('downloadCsv');
+
+    let questions = [];
+    let answers = [];
+    let timer = null;
+    let remaining = 0;
+    let running = false;
+
+    function parseQuestions(raw) {
+      const lines = raw.split('\n').map(l=>l.trim()).filter(Boolean);
+      const qs = lines.map((ln,i)=>{
+        const parts = ln.split('|').map(p=>p.trim());
+        return {id:i+1, text:parts[0], answer: parts[1] || ''}
+      });
+      return qs;
+    }
+
+    loadBtn.addEventListener('click', ()=>{
+      if(!questionsInput.value.trim()) return alert('Paste questions into the box first.');
+      questions = parseQuestions(questionsInput.value);
+      totalQ.value = questions.length;
+      displayTestName.textContent = testNameEl.value || 'Test';
+      renderQuestions();
+      examArea.style.display = 'block';
+      resultArea.style.display = 'none';
+    });
+
+    sampleBtn.addEventListener('click', ()=>{
+      // small excerpt pulled from uploaded PDF (Set A snippet)
+      const sample = `8 | 8\n9 | 9\n2 | 2\n7 | 7\n2 | 2\n7 | 7\n9 | 9\n2 | 2\n9 | 9\n4 | 4`;
+      questionsInput.value = sample;
+      alert('Sample questions loaded in the textarea. Click Load Questions.');
+    });
+
+    clearBtn.addEventListener('click', ()=>{questionsInput.value=''; totalQ.value='0'; examArea.style.display='none'; questionsList.innerHTML=''; questions=[]});
+
+    function renderQuestions(){
+      questionsList.innerHTML='';
+      questions.forEach(q=>{
+        const div = document.createElement('div'); div.className='question';
+        const qtxt = document.createElement('div'); qtxt.className='qtext'; qtxt.textContent = q.id + '. ' + q.text;
+        const ans = document.createElement('input'); ans.className='answer-input'; ans.type='text'; ans.dataset.qid=q.id; ans.placeholder='Answer';
+        div.appendChild(qtxt); div.appendChild(ans);
+        questionsList.appendChild(div);
+      });
+    }
+
+    startExamBtn.addEventListener('click', ()=>{
+      if(!questions.length) return alert('Load questions first');
+      if(!studentName.value.trim()) return alert('Enter student name');
+      studentNameDisplay.textContent = studentName.value; studentContactDisplay.textContent = studentContact.value || '-';
+      const mins = parseInt(timeLimitEl.value) || 20; remaining = mins*60;
+      updateTimerDisplay();
+      if(timer) clearInterval(timer);
+      timer = setInterval(()=>{
+        if(running){ remaining--; if(remaining<=0){ clearInterval(timer); finishExam(); } updateTimerDisplay(); }
+      },1000);
+      running = true; startExamBtn.disabled=true; pauseBtn.textContent='Pause';
+    });
+
+    function updateTimerDisplay(){
+      const m = Math.floor(remaining/60); const s = remaining%60; timerEl.textContent = String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+    }
+
+    pauseBtn.addEventListener('click', ()=>{
+      if(!timer) return;
+      running = !running; pauseBtn.textContent = running? 'Pause':'Resume';
+    });
+
+    submitBtn.addEventListener('click', ()=>{ if(confirm('Submit exam now?')) finishExam(); });
+
+    resetExamBtn.addEventListener('click', ()=>{ if(confirm('Reset exam (clear answers)?')){ document.querySelectorAll('.answer-input').forEach(i=>i.value=''); startExamBtn.disabled=false; if(timer) clearInterval(timer); timer=null; running=false; remaining=0; updateTimerDisplay(); resultArea.style.display='none'; } });
+
+    function finishExam(){
+      // collect answers
+      const inputs = document.querySelectorAll('.answer-input');
+      const res = [];
+      inputs.forEach(inp=>{
+        const id = parseInt(inp.dataset.qid); const val = inp.value.trim();
+        const q = questions.find(x=>x.id===id);
+        res.push({id, question:q.text, given:val, correct:q.answer});
+      });
+
+      // grade if correct answers available
+      let correctCount = 0;
+      res.forEach(r=>{
+        if(r.correct!=='' && r.given!=='' ){
+          // compare numerically when possible
+          if(r.correct === r.given) correctCount++; else {
+            const numC = Number(r.correct); const numG = Number(r.given);
+            if(!isNaN(numC) && !isNaN(numG) && numC===numG) correctCount++;
+          }
+        }
+      });
+
+      const score = correctCount; // teacher can map to marks
+      scoreText.innerHTML = `<strong>${score}</strong> / ${questions.length}  (auto-graded answers matched: ${correctCount})`;
+      resultArea.style.display='block';
+      // stop timer
+      if(timer) clearInterval(timer); running=false; startExamBtn.disabled=false;
+      // store last results for CSV download
+      window._lastResults = {student:studentName.value, contact:studentContact.value, test:testNameEl.value, timeTaken: (parseInt(timeLimitEl.value)*60 - remaining), results:res, score:score};
+    }
+
+    downloadCsv.addEventListener('click', ()=>{
+      if(!window._lastResults) return alert('No results to download. Submit the exam first.');
+      const L = window._lastResults;
+      let csv = 'Student,Contact,Test,Score,Question ID,Question,Given Answer,Correct Answer\n';
+      L.results.forEach(r=>{
+        csv += `${escapeCsv(L.student)},${escapeCsv(L.contact)},${escapeCsv(L.test)},${L.score},${r.id},${escapeCsv(r.question)},${escapeCsv(r.given)},${escapeCsv(r.correct)}\n`;
+      });
+      const blob = new Blob([csv],{type:'text/csv'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download = `${L.student.replace(/\s+/g,'_') || 'student'}_results.csv`; a.click(); URL.revokeObjectURL(url);
+    });
+
+    function escapeCsv(s){ if(s==null) return ''; return ('"'+String(s).replace(/"/g,'""')+'"'); }
+
+    // initialize timer display
+    timerEl.textContent = (String(timeLimitEl.value).padStart(2,'0'))+':00';
+  </script>
+</body>
+</html>
